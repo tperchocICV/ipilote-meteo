@@ -270,7 +270,8 @@ def alertes(P):
             d = (hier - timedelta(days=k)).isoformat(); o = p['j'].get(d, {})
             if o.get('RR', 0) >= S['pluie_mm']: A.append({'type': 'pluie', 'date': d, 'valeur': o['RR'], 'poste': p['nom'], 'id': p['id'], 'lat': p['lat'], 'lon': p['lon']})
             if o.get('TX', -99) > S['chaleur_c']: A.append({'type': 'chaleur', 'date': d, 'valeur': o['TX'], 'poste': p['nom'], 'id': p['id'], 'lat': p['lat'], 'lon': p['lon']})
-        if der and S['muet_jours'] < (hier - date.fromisoformat(der)).days <= 60: A.append({'type': 'muet', 'date': der, 'poste': p['nom'], 'id': p['id']})
+        # des pluviomètres relevés à la main n'arrivent qu'une fois par mois : arrêtés un dernier jour du mois, ils ne sont pas en panne
+        if der and (date.fromisoformat(der) + timedelta(days=1)).day != 1 and S['muet_jours'] < (hier - date.fromisoformat(der)).days <= 60: A.append({'type': 'muet', 'date': der, 'poste': p['nom'], 'id': p['id']})
     return sorted(A, key=lambda a: (a.get('date', ''), a.get('valeur', 0)), reverse=True)
 
 
