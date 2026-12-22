@@ -1,7 +1,7 @@
 name: Collecte météo
 on:
   schedule:
-    - cron: '50 6 * * *'    # matin : la journée de pluie de la veille vient de se terminer (06 h UTC)
+    - cron: '20 6 * * *'    # matin : au plus tôt. La journée de pluie se ferme à 06 h UTC, on passe 20 min après
     - cron: '50 19 * * *'   # soir : filet de sécurité, le service temps réel ne garde que 24 h
   workflow_dispatch:
 permissions:
