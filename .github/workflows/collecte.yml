@@ -1,0 +1,47 @@
+name: Collecte météo
+on:
+  schedule:
+    - cron: '50 6 * * *'    # matin : la journée de pluie de la veille vient de se terminer (06 h UTC)
+    - cron: '50 19 * * *'   # soir : filet de sécurité, le service temps réel ne garde que 24 h
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: collecte
+jobs:
+  collecte:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - name: Reprendre les données de la veille
+        run: |
+          mkdir -p public
+          if git ls-remote --exit-code --heads origin donnees; then
+            git fetch --depth 1 origin donnees
+            git archive FETCH_HEAD | tar -x -C public
+          fi
+      - name: Collecter
+        id: collecter
+        continue-on-error: true
+        env:
+          METEOFRANCE_API_KEY: ${{ secrets.METEOFRANCE_API_KEY }}
+        run: python collecte.py
+      - name: Publier
+        run: |
+          test -s public/etat.json
+          cd public
+          rm -rf .git
+          git init -q -b donnees
+          git config user.name collecte
+          git config user.email collecte@users.noreply.github.com
+          git add -A
+          git commit -qm "Météo du $(date -u +%d/%m/%Y)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" donnees
+      - name: Signaler un échec partiel
+        if: steps.collecter.outcome == 'failure'
+        run: |
+          echo "Des sources ont échoué, les autres sont publiées. Détail à l'étape Collecter."
+          exit 1

@@ -1,0 +1,5 @@
+{
+  "departements": ["84", "30", "13", "83", "26", "07", "34", "11", "66"],
+  "commandes_par_passage": 120,
+  "alertes": { "pluie_mm": 50, "chaleur_c": 40, "muet_jours": 4 }
+}
