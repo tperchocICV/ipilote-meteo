@@ -202,14 +202,22 @@ def trouve_id(x):
 def rattraper(ids, arch):
     """Un nombre borné de commandes par passage : l'historique se remplit en quelques nuits, puis s'entretient."""
     a, faites, cmd = MAINTENANT.year, arch.setdefault('_faites', {}), []
-    hier = (MAINTENANT - timedelta(days=2)).date()
+    # Constaté en décembre 2026 : le service temps réel ne livre aucun poste SPC. L'historique est leur seule source,
+    # il est donc redemandé chaque jour pour les postes vivants, chaque semaine pour les autres.
+    hier = (MAINTENANT - timedelta(days=1)).date()
+    der = {i: max(v, default='') for i, v in arch.items() if i != '_faites'}
+    vif = lambda i: der.get(i, '') >= (MAINTENANT - timedelta(days=45)).date().isoformat()
+    ids = sorted(ids, key=lambda i: (not vif(i), i))
     for an in (a, a - 1):
         for i in ids:
             fin = min(date(an, 12, 31), hier); deja = faites.get(f'{i}_{an}')
             if fin < date(an, 1, 1): continue
-            # année close : une fois. Année en cours : une fois par semaine, le temps réel fait le reste.
-            if deja and (deja['fin'] == f'{an}-12-31' or (MAINTENANT - datetime.fromisoformat(deja['le'])).days < 7): continue
-            cmd.append((i, an, date(an, 1, 1) if not deja or deja.get('vide') else max(date(an, 1, 1), date.fromisoformat(deja['fin']) - timedelta(days=20)), fin))
+            # année close : relue une fois après le 20 janvier
+            if deja:
+                le = datetime.fromisoformat(deja['le'])
+                if an < a and le >= datetime(an + 1, 1, 20): continue          # année close et relue après coup
+                if (MAINTENANT - le).total_seconds() < (20 * 3600 if vif(i) and an == a else 7 * 86400): continue
+            cmd.append((i, an, date(an, 1, 1) if not deja or deja.get('vide') else max(date(an, 1, 1), min(date.fromisoformat(deja['fin']), fin) - timedelta(days=20)), fin))
     reste = max(0, len(cmd) - CONF['commandes_par_passage']); att = []
     for i, an, d0, d1 in cmd[:CONF['commandes_par_passage']]:
         c, b, _ = lire(f'{API}/DPClim/v1/commande-station/quotidienne?' + urllib.parse.urlencode({'id-station': i, 'date-deb-periode': f'{d0}T00:00:00Z', 'date-fin-periode': f'{d1}T00:00:00Z'}), cle=True)

@@ -88,7 +88,10 @@ ok('pas de faux suspect', sum(a['type'] == 'suspect' for a in A) == 1, A)
 ok('clé absente des fichiers et du journal', 'CLE-SECRETE' not in t + ''.join(open(os.path.join(a, f), 'rb').read().decode('latin1') for a, _, b in os.walk(W) for f in b))
 n1 = sum('commande-station' in a for a in APPELS)
 NOW[0] = datetime(2026, 7, 11, 6, 25); TROU.add(datetime(2026, 7, 10, 12)); c, t = nuit(); j = lit('30')['30001001']['j']
-ok('nuit 2 : aucune commande en double', sum('commande-station' in a for a in APPELS) == 0 and n1 == 18, n1)
+n2 = [a for a in APPELS if 'commande-station' in a]
+ok('nuit 2 : seuls les SPC vivants sont redemandés, année en cours', 1 <= len(n2) <= 9 and all('date-fin-periode=2026-' in a for a in n2) and n1 == 18, (n1, len(n2)))
+NOW[0] += timedelta(hours=1); nuit(); ok('même nuit : rien n’est redemandé', sum('commande-station' in a for a in APPELS) == 0, len(APPELS))
+NOW[0] -= timedelta(hours=1)
 ok('heure manquante : dernier jour retenu, jamais 0 mm', '2026-07-10' not in j and max(j) == '2026-07-09', j.get('2026-07-10'))
 ok('le provisoire du 9 est devenu définitif', 'p' not in lit('84')['84001001']['j']['2026-07-09'])
 ok('SPC : le 9 est conservé', lit('84')['84900001']['j']['2026-07-09']['RR'] >= 60)
