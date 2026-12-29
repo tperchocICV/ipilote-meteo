@@ -15,6 +15,7 @@ Python 3 sans dépendance. Sans clé, seules les sources 1 et 4 servent.
 """
 import csv, gzip, io, json, os, sys, time, math, urllib.request, urllib.parse, urllib.error
 from datetime import date, datetime, timedelta, timezone
+import passe
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 CONF = json.load(open(os.path.join(ICI, 'reglages.json'), encoding='utf-8'))
@@ -283,6 +284,38 @@ def alertes(P):
     return sorted(A, key=lambda a: (a.get('date', ''), a.get('valeur', 0)), reverse=True)
 
 
+# ---------- années antérieures ----------
+def archives(dept, fin):
+    """Le fichier d'archive change de nom chaque année (1950-2024, puis 1950-2025). S'il s'arrête trop tôt, le fichier courant complète."""
+    for a in range(fin, fin - 3, -1):
+        c, b, _ = lire(f'{LIBRE}/QUOT/Q_{dept}_previous-1950-{a}_RR-T-Vent.csv.gz')
+        if c == 200:
+            L = [b]
+            if a < fin:
+                for l in lots():
+                    c, b, _ = lire(f'{LIBRE}/QUOT/Q_{dept}_latest-{l}_RR-T-Vent.csv.gz')
+                    if c == 200: L.append(b); break
+            return L
+        if c not in (403, 404): return None
+    return None
+
+
+def annees(dept, P, suivi):
+    """Une fois par an et par département. Un échec se dit, sans marquer la collecte du jour en échec ; nouvel essai trois jours plus tard."""
+    fin, m = MAINTENANT.year - 2, suivi.get(dept, {}); la = all(os.path.exists(os.path.join(SORTIE, f'{k}/{dept}.json.gz')) for k in ('passe', 'normales'))
+    if la and m.get('v') == passe.VERSION and m.get('a1', 0) >= fin: return
+    if m.get('v') == passe.VERSION and (MAINTENANT - datetime.fromisoformat(m['le'])).total_seconds() < 3 * 86400: return
+    n = {'v': passe.VERSION, 'le': MAINTENANT.isoformat(), 'a1': m.get('a1', 0) if la else 0}
+    try:
+        L = archives(dept, fin); R = passe.construire(dept, P, fin, L, nombre, ident) if L else None
+        if R:
+            ecrire(f'passe/{dept}.json.gz', R[0]); ecrire(f'normales/{dept}.json.gz', R[1]); n.update(a1=R[0]['a1'], postes=len(R[0]['postes']), normales=len(R[1]['postes']))
+            dire(f"Années antérieures {dept} : {n['postes']} postes jusqu'à {n['a1']}, {n['normales']} avec une normale")
+        else: dire(f'Années antérieures {dept} : archive non lue')
+    except Exception as e: dire(f'Années antérieures {dept} : {type(e).__name__}')
+    suivi[dept] = n
+
+
 # ---------- écriture ----------
 def ecrire(nom, o):
     f = os.path.join(SORTIE, nom); os.makedirs(os.path.dirname(f) or '.', exist_ok=True)
@@ -335,11 +368,15 @@ def main():
         if P: ecrire(f'meteo/{d}.json.gz', {'dept': d, 'genere': MAINTENANT.isoformat() + 'Z', 'postes': P})
         else: rate(f'{d} : aucun poste, fichier précédent conservé')
         resume[d] = {'postes': len(P), 'dont_api': sum(p['src'] == 'api' for p in P.values()), 'dernier': med, 'suspects': sum('suspect' in p for p in P.values()), 'frais': bool(frais)}
+    suivi = relire('memoire/passe.json', {})
+    for d, (P, _) in apres.items():
+        if P: annees(d, {i: p for i, p in P.items() if p['src'] == 'quot'}, suivi)
+    ecrire('memoire/passe.json', suivi)
     direct = {i: {s: o for s, o in v.items() if s >= mini} for i, v in direct.items()}
     ecrire('memoire/heures.json.gz', mem); ecrire('memoire/lieux.json.gz', lieux); ecrire('memoire/historique.json.gz', arch); ecrire('memoire/direct.json.gz', direct)
     if erreurs: A.insert(0, {'type': 'collecte', 'date': str(MAINTENANT.date()), 'texte': f'{len(erreurs)} source(s) en échec : ' + ' ; '.join(erreurs[:4])})
     ecrire('alertes.json', {'genere': MAINTENANT.isoformat() + 'Z', 'seuils': CONF['alertes'], 'alertes': A})
-    ecrire('etat.json', {'genere': MAINTENANT.isoformat() + 'Z', 'cle': bool(CLE), 'departements': resume, 'historique_restant': reste, 'erreurs': erreurs, 'duree_s': round(time.time() - t0), 'source': 'Météo-France, Licence Ouverte 2.0'})
+    ecrire('etat.json', {'genere': MAINTENANT.isoformat() + 'Z', 'cle': bool(CLE), 'departements': resume, 'passe': suivi, 'historique_restant': reste, 'erreurs': erreurs, 'duree_s': round(time.time() - t0), 'source': 'Météo-France, Licence Ouverte 2.0'})
     open(os.path.join(SORTIE, '.nojekyll'), 'w').close()
     dire(f'{len(tous)} postes, {len(A)} alertes, {len(erreurs)} échecs, {time.time()-t0:.0f} s')
     return 1 if erreurs else 0

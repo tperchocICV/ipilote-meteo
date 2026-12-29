@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 R = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 NOW = [datetime(2026, 7, 10, 6, 25)]; PANNE = set(); APPELS = []; CMD = {}; TROU = set()
-DEP = ['84', '30', '13', '83', '26', '07', '34', '11', '66']
+DEP = ['84', '30', '13', '83', '26', '07', '34', '11', '66', '69', '71', '33', '24', '47', '16', '17']
 Q = {d: [(f'{d}{k:03d}001', 44 + k * .05, 4.8 + k * .05) for k in range(1, 6)] for d in DEP}
 S = {d: [(f'{d}900001', 44.1, 4.9)] for d in DEP}
 def pluie(i, t):   # pluie horaire vraie, en dixièmes : orage de 06 h à 07 h le 9 juillet, à cheval sur la limite de journée
@@ -31,6 +31,14 @@ class H(BaseHTTPRequestHandler):
                 d = datetime(2024, 12, 1)
                 while d.date() <= (n - timedelta(days=2)).date():
                     L.append(f'{i};P{i};{la};{lo};50;{d:%Y%m%d};' + (f'{jour(i,d)};1;15.0;25.0;20;2' if m[2][0] == 'R' else '40;90;2500')); d += timedelta(days=1)
+            return self.rend(200, gzip.compress('\n'.join(L).encode()))
+        if m := re.search(r'/QUOT/Q_(\d+)_previous-1950-2024_RR-T-Vent\.csv', u.path):
+            L = ['NUM_POSTE;NOM_USUEL;LAT;LON;ALTI;AAAAMMJJ;RR;QRR;TN;QTN;TX;QTX;FFM']
+            for i, d0 in ((f'{m[1]}001001', 1990), (f'{m[1]}002001', 2005), (f'{m[1]}999001', 1990)):      # longue série, série courte, poste fermé
+                d = datetime(d0, 1, 1)
+                while d.year < 2025:
+                    if not (i.endswith('001001') and d.year in (1995, 1996) and d.month < 4): L.append(f'{i};P;44;4;50;{d:%Y%m%d};{2.5 if d.day == 1 else 0};1;{10};1;{36 if (d.month, d.day) == (7, 14) else 20};1;2')
+                    d += timedelta(days=1)
             return self.rend(200, gzip.compress('\n'.join(L).encode()))
         if m := re.search(r'/HOR/H_(\d+)_latest-2025-2026\.csv', u.path):
             L = ['NUM_POSTE;NOM_USUEL;LAT;LON;ALTI;AAAAMMJJHH;RR1;T;TN;TX;U;FF']; f = n.replace(minute=0) - timedelta(hours=1)
@@ -72,7 +80,7 @@ def ok(nom, c, vu=''):
     global ko; ko += not c; print('ok ' if c else 'KO ', nom, '' if c else vu)
 c, t = nuit(); P = lit('84'); print(t)
 ok('nuit 1 sans échec', c == 0, t)
-ok('9 départements, 6 postes chacun', all(len(lit(d)) == 6 for d in DEP))
+ok('16 départements, 6 postes chacun', all(len(lit(d)) == 6 for d in DEP))
 ok('zéro de tête gardé (Ardèche)', '07001001' in lit('07') and '07900001' in lit('07'))
 j = P['84001001']['j']
 ok('QUOT non marqué provisoire', 'p' not in j['2026-07-08'] and j['2026-07-08']['RR'] == jour('x', datetime(2026,7,8)), j['2026-07-08'])
@@ -86,10 +94,16 @@ A = js('alertes.json')['alertes']; T = {(a['type'], a.get('id')) for a in A}
 ok('alerte orage SPC 60 mm', ('pluie', '84900001') in T, T); ok('alerte chaleur', ('chaleur', '84001001') in T); ok('pluviomètre bouché signalé', ('suspect', '84003001') in T, T)
 ok('pas de faux suspect', sum(a['type'] == 'suspect' for a in A) == 1, A)
 ok('clé absente des fichiers et du journal', 'CLE-SECRETE' not in t + ''.join(open(os.path.join(a, f), 'rb').read().decode('latin1') for a, _, b in os.walk(W) for f in b))
+N_ = json.loads(gzip.open(W + '/normales/84.json.gz').read())['postes']; A_ = json.loads(gzip.open(W + '/passe/84.json.gz').read()); p1 = A_['postes']['84001001']
+ok('normale : longue série seulement', list(N_) == ['84001001'] and N_['84001001']['ans_rr'] == 28, {k: v.get('ans_rr') for k, v in N_.items()})
+z = N_['84001001']; ok('normale : 12 pluies de 2,5 mm, un jour à plus de 35 °C', abs(sum(z['rr']) - 30) < .01 and abs(sum(z['c35']) - 1) < .01 and z['dj'][5] == 5)
+from datetime import date
+ok('années antérieures : poste fermé écarté, longueur juste', '84999001' not in A_['postes'] and p1['a0'] == 2000 and len(p1['rr']) == (date(2025, 1, 1) - date(2000, 1, 1)).days and p1['tx'][(date(2023, 7, 14) - date(2000, 1, 1)).days] == 360)
 n1 = sum('commande-station' in a for a in APPELS)
 NOW[0] = datetime(2026, 7, 11, 6, 25); TROU.add(datetime(2026, 7, 10, 12)); c, t = nuit(); j = lit('30')['30001001']['j']
 n2 = [a for a in APPELS if 'commande-station' in a]
-ok('nuit 2 : seuls les SPC vivants sont redemandés, année en cours', 1 <= len(n2) <= 9 and all('date-fin-periode=2026-' in a for a in n2) and n1 == 18, (n1, len(n2)))
+ok('nuit 2 : seuls les SPC vivants sont redemandés, année en cours', 1 <= len(n2) <= 16 and all('date-fin-periode=2026-' in a for a in n2) and n1 == 32, (n1, len(n2)))
+ok('archives lues une seule fois', not any('previous' in a for a in APPELS))
 NOW[0] += timedelta(hours=1); nuit(); ok('même nuit : rien n’est redemandé', sum('commande-station' in a for a in APPELS) == 0, len(APPELS))
 NOW[0] -= timedelta(hours=1)
 ok('heure manquante : dernier jour retenu, jamais 0 mm', '2026-07-10' not in j and max(j) == '2026-07-09', j.get('2026-07-10'))
